@@ -34,8 +34,8 @@ export default function AppTabs() {
           />
         </NativeTabs.Trigger>
 
-        <NativeTabs.Trigger name="stats">
-          <NativeTabs.Trigger.Label>Statistics</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger name="analytics">
+          <NativeTabs.Trigger.Label>Analytics</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon
             sf={{
               default: "chart.bar",
@@ -49,6 +49,16 @@ export default function AppTabs() {
             sf={{
               default: "gearshape",
               selected: "gearshape.fill",
+            }}
+          />
+        </NativeTabs.Trigger>
+
+        <NativeTabs.Trigger name="new" role="search">
+          <NativeTabs.Trigger.Label>New</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon
+            sf={{
+              default: "plus",
+              selected: "plus.circle",
             }}
           />
         </NativeTabs.Trigger>

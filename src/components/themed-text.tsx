@@ -18,17 +18,14 @@ export type ThemedTextProps = TextProps & {
 
 export function ThemedText({
   style,
-  type = "default",
+  type,
   themeColor,
   ...rest
 }: ThemedTextProps) {
   const theme = useTheme();
 
   return (
-    <Text
-      style={[{ color: theme[themeColor ?? "text"] }, styles[type], style]}
-      {...rest}
-    />
+    <Text style={[{ color: theme[themeColor ?? "text"] }, style]} {...rest} />
   );
 }
 
