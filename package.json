@@ -1,5 +1,5 @@
 {
-  "name": "moneymanager",
+  "name": "pocketflow",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
@@ -37,10 +37,7 @@
   },
   "scripts": {
     "start": "expo start",
-    "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web",
+    "prebuild": "npx expo prebuild",
     "lint": "expo lint"
   },
   "private": true
