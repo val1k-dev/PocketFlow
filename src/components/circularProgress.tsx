@@ -1,6 +1,8 @@
 import { StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
+import { useTheme } from "@/hooks/use-theme";
+
 type Props = {
   progress: number;
   size?: number;
@@ -14,6 +16,7 @@ export default function CircularProgress({
   strokeWidth = 6,
   marginLeft = 0,
 }: Props) {
+  const theme = useTheme();
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - progress / 100);
@@ -26,7 +29,7 @@ export default function CircularProgress({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke="#D9DDE3"
+          stroke={theme.progressTrack}
           strokeWidth={strokeWidth}
           fill="none"
         />
@@ -36,7 +39,7 @@ export default function CircularProgress({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke="#4385F5"
+          stroke={theme.progressForeground}
           strokeWidth={strokeWidth}
           fill="none"
           strokeDasharray={circumference}
@@ -48,7 +51,9 @@ export default function CircularProgress({
       </Svg>
 
       <View style={styles.center}>
-        <Text style={styles.text}>{progress}%</Text>
+        <Text style={[styles.text, { color: theme.progressForeground }]}>
+          {progress}%
+        </Text>
       </View>
     </View>
   );
@@ -67,6 +72,5 @@ const styles = StyleSheet.create({
   text: {
     fontSize: 17,
     fontWeight: "600",
-    color: "#4385F5",
   },
 });

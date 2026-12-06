@@ -1,253 +1,324 @@
-import { BottomTabInset, MaxContentWidth, Spacing } from "@/constants/theme";
-import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { SymbolView } from "expo-symbols";
+import { useMemo, useState } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import CircularProgress from "@/components/circularProgress";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
-
+import { AnimatedPressable } from "@/components/animated-pressable";
+import { MaxContentWidth, Spacing } from "@/constants/theme";
 import {
-  ScrollView as AppleScrollView,
-  Host,
-  RNHostView,
-  VStack,
-} from "@expo/ui/swift-ui";
+  getAvailableToSpend,
+  getMonthlyRequiredExpenses,
+  useAppData,
+  type Transaction,
+} from "@/data/app-data";
+import { getCategoryStyle } from "@/data/transaction-categories";
+import { useTheme } from "@/hooks/use-theme";
 
-import { scrollClipDisabled } from "@expo/ui/swift-ui/modifiers";
+const formatMoney = (value: number, currency: string) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  }).format(value);
 
-const months = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-const categories = [
-  {
-    id: 1,
-    name: "Food & Groceries",
-    icon: "cart.fill",
-    amount: 420,
-    color: "#3985F7",
-  },
-  { id: 2, name: "Shopping", icon: "bag.fill", amount: 310, color: "#A17AF5" },
-  { id: 3, name: "Transport", icon: "car.fill", amount: 180, color: "#F5A623" },
-  {
-    id: 4,
-    name: "Entertainment",
-    icon: "gamecontroller.fill",
-    amount: 125,
-    color: "#E76F91",
-  },
-  { id: 5, name: "Other", icon: "ellipsis", amount: 213.5, color: "#8C98A8" },
-];
-
-const transactions = [
-  {
-    id: 1,
-    title: "Groceries",
-    subtitle: "Today · Prisma",
-    amount: 42.5,
-    icon: "cart.fill",
-  },
-  {
-    id: 2,
-    title: "Transport",
-    subtitle: "Yesterday · HSL",
-    amount: 15,
-    icon: "tram.fill",
-  },
-  {
-    id: 3,
-    title: "Shopping",
-    subtitle: "Dec 2 · Online",
-    amount: 89.9,
-    icon: "bag.fill",
-  },
-];
-
-const totalSpent = 1248.5;
-const previousSpent = 1425;
-const budget = 1800;
-const remaining = budget - totalSpent;
+function sumTransactions(items: Transaction[], type: Transaction["type"]) {
+  return items
+    .filter((item) => item.type === type)
+    .reduce((sum, item) => sum + item.amount, 0);
+}
 
 export default function AnalyticsScreen() {
-  const [monthId, setMonthId] = useState(11);
+  const theme = useTheme();
+  const { data } = useAppData();
+  const now = new Date();
+  const [monthDate, setMonthDate] = useState(
+    new Date(now.getFullYear(), now.getMonth(), 1),
+  );
 
-  const changeMonth = (direction: number) => {
-    setMonthId((prev) => (prev + direction + 12) % 12);
+  const monthTransactions = useMemo(
+    () =>
+      (data?.transactions ?? []).filter((item) => {
+        const date = new Date(`${item.date}T12:00:00`);
+        return (
+          date.getFullYear() === monthDate.getFullYear() &&
+          date.getMonth() === monthDate.getMonth()
+        );
+      }),
+    [data?.transactions, monthDate],
+  );
+  const previousDate = new Date(
+    monthDate.getFullYear(),
+    monthDate.getMonth() - 1,
+    1,
+  );
+  const previousTransactions = (data?.transactions ?? []).filter((item) => {
+    const date = new Date(`${item.date}T12:00:00`);
+    return (
+      date.getFullYear() === previousDate.getFullYear() &&
+      date.getMonth() === previousDate.getMonth()
+    );
+  });
+  const totalIncome = sumTransactions(monthTransactions, "income");
+  const totalSpent = sumTransactions(monthTransactions, "expense");
+  const previousSpent = sumTransactions(previousTransactions, "expense");
+  const requiredExpenses = data ? getMonthlyRequiredExpenses(data) : 0;
+  const availableToSpend = data ? getAvailableToSpend(data) : 0;
+  const monthLabel = monthDate.toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+  const categories = monthTransactions
+    .filter((item) => item.type === "expense")
+    .reduce<Record<string, number>>((totals, item) => {
+      totals[item.category] = (totals[item.category] ?? 0) + item.amount;
+      return totals;
+    }, {});
+  const categoryEntries = Object.entries(categories).sort(
+    ([, first], [, second]) => second - first,
+  );
+
+  const changeMonth = (amount: number) => {
+    setMonthDate(
+      (current) => new Date(current.getFullYear(), current.getMonth() + amount, 1),
+    );
   };
 
-  const difference = Math.round(
-    ((previousSpent - totalSpent) / previousSpent) * 100,
-  );
+  let comparison = "No data for the previous month";
+  if (previousSpent > 0) {
+    const difference = Math.round(
+      (Math.abs(previousSpent - totalSpent) / previousSpent) * 100,
+    );
+    comparison =
+      totalSpent <= previousSpent
+        ? `${difference}% less than last month`
+        : `${difference}% more than last month`;
+  }
 
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.header}>
-          <ThemedText style={styles.headerTitle}>Analytics</ThemedText>
-          <ThemedText style={styles.headerSubtitle}>
-            Your spending overview
-          </ThemedText>
-        </View>
-
-        <View style={styles.monthSelector}>
-          <Pressable onPress={() => changeMonth(-1)} style={styles.monthButton}>
-            <ThemedText style={styles.monthArrow}>‹</ThemedText>
-          </Pressable>
-
-          <ThemedText style={styles.monthText}>{months[monthId]}</ThemedText>
-
-          <Pressable onPress={() => changeMonth(1)} style={styles.monthButton}>
-            <ThemedText style={styles.monthArrow}>›</ThemedText>
-          </Pressable>
-        </View>
-
-        <View style={styles.totalSection}>
-          <ThemedText style={styles.sectionLabel}>TOTAL SPENT</ThemedText>
-
-          <ThemedText style={styles.totalAmount}>
-            {totalSpent.toLocaleString("en-US", {
-              minimumFractionDigits: 2,
-            })}{" "}
-            $
-          </ThemedText>
-
-          <View style={styles.comparison}>
-            <ThemedText style={styles.comparisonPositive}>
-              ↓ {difference}%
-            </ThemedText>
-            <ThemedText style={styles.mutedText}>
-              {" "}
-              less than last month
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.header}>
+            <ThemedText style={styles.title}>Analytics</ThemedText>
+            <ThemedText
+              style={[styles.subtitle, { color: theme.textSecondary }]}
+            >
+              Your spending overview
             </ThemedText>
           </View>
-        </View>
 
-        <View style={styles.card}>
-          <ThemedText style={styles.cardTitle}>Budget overview</ThemedText>
-
-          <View style={styles.budgetContent}>
-            <View style={styles.progressWrapper}>
-              <CircularProgress
-                progress={Math.round((totalSpent / budget) * 100)}
-                size={110}
-                strokeWidth={9}
+          <View style={styles.monthSelector}>
+            <AnimatedPressable
+              onPress={() => changeMonth(-1)}
+              style={[
+                styles.monthButton,
+                { backgroundColor: theme.surfaceSecondary },
+              ]}
+              accessibilityLabel="Previous month"
+            >
+              <SymbolView
+                name="chevron.left"
+                size={15}
+                tintColor={theme.accent}
               />
-            </View>
+            </AnimatedPressable>
+            <ThemedText style={styles.monthText}>{monthLabel}</ThemedText>
+            <AnimatedPressable
+              onPress={() => changeMonth(1)}
+              style={[
+                styles.monthButton,
+                { backgroundColor: theme.surfaceSecondary },
+              ]}
+              accessibilityLabel="Next month"
+            >
+              <SymbolView
+                name="chevron.right"
+                size={15}
+                tintColor={theme.accent}
+              />
+            </AnimatedPressable>
+          </View>
 
-            <View style={styles.budgetInfo}>
-              <View style={styles.budgetRow}>
-                <ThemedText style={styles.mutedText}>Budget</ThemedText>
-                <ThemedText style={styles.budgetValue}>
-                  {budget.toLocaleString("en-US")} $
+          <View style={styles.totalSection}>
+            <ThemedText style={styles.eyebrow}>TOTAL SPENT</ThemedText>
+            <ThemedText style={styles.totalAmount}>
+              {formatMoney(totalSpent, data?.currency ?? "EUR")}
+            </ThemedText>
+            <ThemedText
+              style={[
+                styles.comparison,
+                totalSpent > previousSpent && previousSpent > 0
+                  ? { color: theme.danger }
+                  : { color: theme.success },
+              ]}
+            >
+              {comparison}
+            </ThemedText>
+          </View>
+
+          <View
+            style={[styles.summaryCard, { backgroundColor: theme.surface }]}
+          >
+            <ThemedText style={styles.cardTitle}>
+              Monthly commitments
+            </ThemedText>
+            <View style={styles.commitmentsInfo}>
+              <View style={styles.commitmentRow}>
+                <ThemedText style={styles.mutedText}>
+                  Required expenses
+                </ThemedText>
+                <ThemedText style={styles.commitmentValue}>
+                  {formatMoney(requiredExpenses, data?.currency ?? "EUR")}
                 </ThemedText>
               </View>
-
-              <View style={styles.budgetRow}>
-                <ThemedText style={styles.mutedText}>Spent</ThemedText>
-                <ThemedText style={styles.budgetValue}>
-                  {totalSpent.toLocaleString("en-US")} $
+              <View style={styles.commitmentRow}>
+                <ThemedText style={styles.mutedText}>Spent this month</ThemedText>
+                <ThemedText style={styles.commitmentValue}>
+                  {formatMoney(totalSpent, data?.currency ?? "EUR")}
                 </ThemedText>
               </View>
-
-              <View style={styles.budgetRow}>
-                <ThemedText style={styles.mutedText}>Remaining</ThemedText>
-                <ThemedText style={styles.remainingValue}>
-                  {remaining.toLocaleString("en-US", {
-                    minimumFractionDigits: 2,
-                  })}{" "}
-                  $
+              <View style={styles.commitmentRow}>
+                <ThemedText style={styles.mutedText}>
+                  Available to spend
+                </ThemedText>
+                <ThemedText
+                  style={[styles.commitmentValue, { color: theme.accent }]}
+                >
+                  {formatMoney(availableToSpend, data?.currency ?? "EUR")}
                 </ThemedText>
               </View>
             </View>
           </View>
-        </View>
 
-        <View style={styles.section}>
+          <View style={styles.metricsRow}>
+            <View
+              style={[styles.metricCard, { backgroundColor: theme.surface }]}
+            >
+              <View
+                style={[
+                  styles.metricIcon,
+                  { backgroundColor: theme.successSubtle },
+                ]}
+              >
+                <SymbolView
+                  name="arrow.down.left"
+                  size={17}
+                  tintColor={theme.success}
+                />
+              </View>
+              <ThemedText style={styles.mutedText}>Income</ThemedText>
+              <ThemedText
+                style={[styles.incomeAmount, { color: theme.success }]}
+              >
+                {formatMoney(totalIncome, data?.currency ?? "EUR")}
+              </ThemedText>
+            </View>
+            <View
+              style={[styles.metricCard, { backgroundColor: theme.surface }]}
+            >
+              <View
+                style={[
+                  styles.metricIcon,
+                  { backgroundColor: theme.dangerSubtle },
+                ]}
+              >
+                <SymbolView
+                  name="arrow.up.right"
+                  size={17}
+                  tintColor={theme.danger}
+                />
+              </View>
+              <ThemedText style={styles.mutedText}>Expenses</ThemedText>
+              <ThemedText
+                style={[styles.expenseAmount, { color: theme.danger }]}
+              >
+                {formatMoney(totalSpent, data?.currency ?? "EUR")}
+              </ThemedText>
+            </View>
+          </View>
+
           <View style={styles.sectionHeader}>
             <ThemedText style={styles.cardTitle}>
               Spending categories
             </ThemedText>
             <ThemedText style={styles.mutedText}>
-              {categories.length} categories
+              {categoryEntries.length}
             </ThemedText>
           </View>
 
-          <Host style={{ width: "100%", height: 260 }}>
-            <AppleScrollView
-              axes="vertical"
-              showsIndicators={false}
-              modifiers={[scrollClipDisabled()]}
-            >
-              <VStack spacing={12}>
-                {categories.map((category) => {
-                  const percentage =
-                    totalSpent > 0
-                      ? Math.round((category.amount / totalSpent) * 100)
-                      : 0;
+          {categoryEntries.length ? (
+            <View style={styles.categoriesCard}>
+              {categoryEntries.map(([name, amount]) => {
+                const category = getCategoryStyle(name, "expense");
+                const percentage =
+                  totalSpent > 0
+                    ? Math.round((amount / totalSpent) * 100)
+                    : 0;
 
-                  return (
-                    <RNHostView
-                      key={category.id}
-                      matchContents={{
-                        vertical: true,
-                        horizontal: false,
-                      }}
-                    >
-                      <View style={styles.categoryItem}>
-                        <View style={styles.categoryTop}>
-                          <View style={styles.categoryNameContainer}>
-                            <View
-                              style={[
-                                styles.categoryDot,
-                                { backgroundColor: category.color },
-                              ]}
-                            />
-                            <ThemedText style={styles.categoryName}>
-                              {category.name}
-                            </ThemedText>
-                          </View>
-
-                          <View style={styles.categoryAmountContainer}>
-                            <ThemedText style={styles.categoryAmount}>
-                              {category.amount.toFixed(2)} $
-                            </ThemedText>
-                            <ThemedText style={styles.categoryPercentage}>
-                              {percentage}%
-                            </ThemedText>
-                          </View>
-                        </View>
-
-                        <View style={styles.progressBackground}>
-                          <View
-                            style={[
-                              styles.progressFill,
-                              {
-                                width: `${percentage}%`,
-                                backgroundColor: category.color,
-                              },
-                            ]}
+                return (
+                  <View key={name} style={styles.categoryItem}>
+                    <View style={styles.categoryTop}>
+                      <View style={styles.categoryName}>
+                        <View
+                          style={[
+                            styles.categoryIcon,
+                            { backgroundColor: `${category.color}18` },
+                          ]}
+                        >
+                          <SymbolView
+                            name={category.icon}
+                            size={15}
+                            tintColor={category.color}
                           />
                         </View>
+                        <ThemedText style={styles.categoryLabel}>
+                          {name}
+                        </ThemedText>
                       </View>
-                    </RNHostView>
-                  );
-                })}
-              </VStack>
-            </AppleScrollView>
-          </Host>
-        </View>
+                      <View style={styles.categoryAmount}>
+                        <ThemedText style={styles.amountText}>
+                          {formatMoney(amount, data?.currency ?? "EUR")}
+                        </ThemedText>
+                        <ThemedText style={styles.percentage}>
+                          {percentage}%
+                        </ThemedText>
+                      </View>
+                    </View>
+                    <View
+                      style={[
+                        styles.progressBackground,
+                        { backgroundColor: theme.progressTrack },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.progressFill,
+                          {
+                            width: `${percentage}%`,
+                            backgroundColor: category.color,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <View
+              style={[styles.emptyCard, { backgroundColor: theme.surface }]}
+            >
+              <ThemedText style={styles.mutedText}>
+                No expenses recorded for this month yet.
+              </ThemedText>
+            </View>
+          )}
+        </ScrollView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -259,212 +330,180 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
+    alignSelf: "center",
+    width: "100%",
     maxWidth: MaxContentWidth,
+    paddingHorizontal: Spacing.four,
   },
   content: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 40,
+    paddingTop: 10,
+    paddingBottom: 30,
+    gap: 18,
   },
   header: {
-    marginBottom: 10,
+    gap: 4,
   },
-  headerTitle: {
+  title: {
     fontSize: 30,
-    fontWeight: "700",
+    fontWeight: "800",
   },
-  headerSubtitle: {
-    fontSize: 14,
+  subtitle: {
     color: "#9299A5",
-    marginTop: 4,
+    fontSize: 13,
   },
   monthSelector: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 26,
   },
   monthButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: "#88888812",
     alignItems: "center",
     justifyContent: "center",
   },
-  monthArrow: {
-    fontSize: 26,
-    color: "#3985F7",
-    marginTop: -3,
-  },
   monthText: {
     fontSize: 16,
-    fontWeight: "600",
+    fontWeight: "700",
+    textTransform: "capitalize",
   },
   totalSection: {
-    marginBottom: 7,
+    gap: 6,
   },
-  sectionLabel: {
+  eyebrow: {
+    color: "#9299A5",
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 1,
-    color: "#9299A5",
   },
   totalAmount: {
-    fontSize: 36,
-    fontWeight: "700",
-    marginTop: 7,
-    letterSpacing: -1,
+    fontSize: 34,
+    fontWeight: "800",
   },
   comparison: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 7,
-  },
-  comparisonPositive: {
-    color: "#25A66A",
     fontSize: 13,
     fontWeight: "600",
   },
-  mutedText: {
-    color: "#9299A5",
-    fontSize: 12,
-  },
-  card: {
+  summaryCard: {
+    padding: 18,
     borderRadius: 20,
     backgroundColor: "#8888880D",
-    padding: 18,
-    marginBottom: 10,
   },
   cardTitle: {
     fontSize: 17,
     fontWeight: "700",
   },
-  budgetContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 20,
-    gap: 20,
+  commitmentsInfo: {
+    marginTop: 16,
+    gap: 13,
   },
-  progressWrapper: {
+  commitmentRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  mutedText: {
+    color: "#9299A5",
+    fontSize: 12,
+  },
+  commitmentValue: {
+    fontSize: 12,
+    fontWeight: "600",
+    textAlign: "right",
+  },
+  metricsRow: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  metricCard: {
+    flex: 1,
+    gap: 8,
+    padding: 14,
+    borderRadius: 17,
+    backgroundColor: "#8888880D",
+  },
+  metricIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
-  budgetInfo: {
-    flex: 1,
-    gap: 15,
-  },
-  budgetRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  budgetValue: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  remainingValue: {
+  incomeAmount: {
+    color: "#20A66A",
     fontSize: 14,
     fontWeight: "700",
-    color: "#3985F7",
   },
-  section: {},
+  expenseAmount: {
+    color: "#E05252",
+    fontSize: 14,
+    fontWeight: "700",
+  },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 20,
+    marginTop: 3,
+  },
+  categoriesCard: {
+    gap: 18,
   },
   categoryItem: {
-    marginBottom: 19,
+    gap: 9,
   },
   categoryTop: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 9,
+    justifyContent: "space-between",
     gap: 8,
   },
-  categoryNameContainer: {
+  categoryName: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
-    flex: 1,
   },
-  categoryDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
+  categoryIcon: {
+    width: 31,
+    height: 31,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  categoryName: {
+  categoryLabel: {
     fontSize: 13,
-    fontWeight: "500",
+    fontWeight: "600",
   },
-  categoryAmountContainer: {
+  categoryAmount: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
   },
-  categoryAmount: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  categoryPercentage: {
+  amountText: {
     fontSize: 12,
+    fontWeight: "700",
+  },
+  percentage: {
+    width: 34,
     color: "#9299A5",
-    width: 35,
+    fontSize: 11,
     textAlign: "right",
   },
   progressBackground: {
-    height: 7,
-    borderRadius: 10,
+    height: 6,
+    borderRadius: 6,
     backgroundColor: "#88888818",
     overflow: "hidden",
   },
   progressFill: {
     height: "100%",
-    borderRadius: 10,
+    borderRadius: 6,
   },
-  seeAll: {
-    color: "#3985F7",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  transaction: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 18,
-    gap: 12,
-  },
-  transactionIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: "#88888815",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  transactionIconText: {
-    fontSize: 18,
-  },
-  transactionInfo: {
-    flex: 1,
-    gap: 3,
-  },
-  transactionTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  transactionSubtitle: {
-    fontSize: 12,
-    color: "#9299A5",
-  },
-  transactionAmount: {
-    fontSize: 14,
-    fontWeight: "600",
+  emptyCard: {
+    padding: 17,
+    borderRadius: 16,
+    backgroundColor: "#8888880D",
   },
 });

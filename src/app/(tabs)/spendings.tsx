@@ -1,8 +1,8 @@
 import { useRouter } from "expo-router";
-import type { SFSymbol } from "expo-symbols";
 import { SymbolView } from "expo-symbols";
 import { useMemo, useState } from "react";
 import {
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -11,125 +11,24 @@ import {
   View,
   useColorScheme,
 } from "react-native";
+import Animated, {
+  FadeInDown,
+  FadeOutUp,
+  LinearTransition,
+  useReducedMotion,
+} from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AnimatedPressable } from "@/components/animated-pressable";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { BottomTabInset, MaxContentWidth, Spacing } from "@/constants/theme";
-
-type Transaction = {
-  id: number;
-  title: string;
-  subtitle: string;
-  amount: number;
-  type: "expense" | "income";
-  category: string;
-  date: string;
-  icon: SFSymbol;
-  color: string;
-};
-
-const initialTransactions: Transaction[] = [
-  {
-    id: 1,
-    title: "McDonald's",
-    subtitle: "Food",
-    amount: 12.5,
-    type: "expense",
-    category: "Food",
-    date: "2026-12-04",
-    icon: "fork.knife",
-    color: "#F59E0B",
-  },
-  {
-    id: 2,
-    title: "Salary",
-    subtitle: "Work",
-    amount: 1250,
-    type: "income",
-    category: "Salary",
-    date: "2026-12-03",
-    icon: "briefcase",
-    color: "#16A36A",
-  },
-  {
-    id: 3,
-    title: "Spotify",
-    subtitle: "Subscription",
-    amount: 10.99,
-    type: "expense",
-    category: "Subscriptions",
-    date: "2026-12-03",
-    icon: "music.note",
-    color: "#1DB954",
-  },
-  {
-    id: 4,
-    title: "Steam",
-    subtitle: "Gaming",
-    amount: 24.99,
-    type: "expense",
-    category: "Gaming",
-    date: "2026-12-02",
-    icon: "gamecontroller",
-    color: "#64748B",
-  },
-  {
-    id: 5,
-    title: "Freelance",
-    subtitle: "Projects",
-    amount: 350,
-    type: "income",
-    category: "Freelance",
-    date: "2026-12-01",
-    icon: "laptopcomputer",
-    color: "#16A36A",
-  },
-  {
-    id: 6,
-    title: "Lidl",
-    subtitle: "Groceries",
-    amount: 42.8,
-    type: "expense",
-    category: "Food",
-    date: "2026-12-01",
-    icon: "cart",
-    color: "#2563EB",
-  },
-  {
-    id: 7,
-    title: "Uber",
-    subtitle: "Transport",
-    amount: 8.5,
-    type: "expense",
-    category: "Transport",
-    date: "2026-11-28",
-    icon: "car",
-    color: "#64748B",
-  },
-  {
-    id: 8,
-    title: "Netflix",
-    subtitle: "Subscription",
-    amount: 13.99,
-    type: "expense",
-    category: "Subscriptions",
-    date: "2026-11-25",
-    icon: "play.rectangle",
-    color: "#E50914",
-  },
-  {
-    id: 9,
-    title: "Salary",
-    subtitle: "Work",
-    amount: 1250,
-    type: "income",
-    category: "Salary",
-    date: "2026-11-20",
-    icon: "briefcase",
-    color: "#16A36A",
-  },
-];
+import {
+  useAppData,
+  type Reservation,
+  type Transaction,
+} from "@/data/app-data";
+import { getCategoryStyle } from "@/data/transaction-categories";
 
 const months = [
   "January",
@@ -146,17 +45,6 @@ const months = [
   "December",
 ];
 
-const categories = [
-  "All",
-  "Food",
-  "Shopping",
-  "Gaming",
-  "Transport",
-  "Subscriptions",
-  "Salary",
-  "Freelance",
-];
-
 const normalizeSearch = (value: string) =>
   value
     .toLowerCase()
@@ -164,10 +52,11 @@ const normalizeSearch = (value: string) =>
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]/g, "");
 
-const formatMoney = (value: number) =>
-  new Intl.NumberFormat("en-FI", {
+const formatMoney = (value: number, currency: string) =>
+  new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: "EUR",
+    currency,
+    maximumFractionDigits: 2,
   }).format(value);
 
 const formatDate = (date: string) => {
@@ -189,10 +78,23 @@ const formatDate = (date: string) => {
 
 export default function SpendingsScreen() {
   const router = useRouter();
+  const {
+    data,
+    deleteTransaction,
+    releaseReservation,
+    spendReservation,
+  } = useAppData();
   const scheme = useColorScheme();
   const isDark = scheme === "dark";
+  const reduceMotion = useReducedMotion();
 
-  const [transactions] = useState(initialTransactions);
+  const transactions = data?.transactions ?? [];
+  const currency = data?.currency ?? "EUR";
+  const reservations = data?.reservations ?? [];
+  const reservedTotal = reservations.reduce(
+    (total, reservation) => total + reservation.amount,
+    0,
+  );
   const [search, setSearch] = useState("");
   const [selectedType, setSelectedType] = useState<
     "all" | "expense" | "income"
@@ -226,14 +128,18 @@ export default function SpendingsScreen() {
   }, [transactions, selectedMonth, selectedYear]);
 
   const totalIncome = monthTransactions
-    .filter((item) => item.type === "income")
-    .reduce((sum, item) => sum + item.amount, 0);
+    .filter((item: any) => item.type === "income")
+    .reduce((sum: any, item) => sum + item.amount, 0);
 
   const totalExpenses = monthTransactions
     .filter((item) => item.type === "expense")
     .reduce((sum, item) => sum + item.amount, 0);
 
   const balance = totalIncome - totalExpenses;
+  const categories = [
+    "All",
+    ...new Set(monthTransactions.map((item) => item.category)),
+  ];
 
   const filteredTransactions = useMemo(() => {
     const normalizedQuery = normalizeSearch(search);
@@ -242,7 +148,9 @@ export default function SpendingsScreen() {
       .filter((item) => {
         const matchesSearch =
           normalizedQuery.length === 0 ||
-          normalizeSearch(item.title).includes(normalizedQuery);
+          normalizeSearch(`${item.title} ${item.category}`).includes(
+            normalizedQuery,
+          );
 
         const matchesType =
           selectedType === "all" || item.type === selectedType;
@@ -272,6 +180,67 @@ export default function SpendingsScreen() {
 
   const changeYear = (direction: number) => {
     setSelectedYear((year) => year + direction);
+    setSelectedCategory("All");
+  };
+
+  const confirmDelete = (transaction: Transaction) => {
+    Alert.alert("Delete transaction?", transaction.title, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => {
+          void deleteTransaction(transaction.id).catch((error: unknown) =>
+            Alert.alert(
+              "Couldn't delete",
+              error instanceof Error ? error.message : "Please try again.",
+            ),
+          );
+        },
+      },
+    ]);
+  };
+
+  const confirmSpendReservation = (reservation: Reservation) => {
+    Alert.alert(
+      "Mark reservation as spent?",
+      `${reservation.title} will be added to your expense history.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Mark as spent",
+          onPress: () => {
+            void spendReservation(reservation.id).catch((error: unknown) =>
+              Alert.alert(
+                "Couldn't update reservation",
+                error instanceof Error ? error.message : "Please try again.",
+              ),
+            );
+          },
+        },
+      ],
+    );
+  };
+
+  const confirmReleaseReservation = (reservation: Reservation) => {
+    Alert.alert(
+      "Release reserved money?",
+      `${formatMoney(reservation.amount, currency)} will become available to spend again.`,
+      [
+        { text: "Keep reserved", style: "cancel" },
+        {
+          text: "Release",
+          onPress: () => {
+            void releaseReservation(reservation.id).catch((error: unknown) =>
+              Alert.alert(
+                "Couldn't release reservation",
+                error instanceof Error ? error.message : "Please try again.",
+              ),
+            );
+          },
+        },
+      ],
+    );
   };
 
   return (
@@ -298,9 +267,14 @@ export default function SpendingsScreen() {
                 </ThemedText>
               </View>
 
-              <Pressable
+              <AnimatedPressable
                 style={styles.addButton}
-                onPress={() => router.push("/new")}
+                onPress={() =>
+                  router.push({
+                    pathname: "/new",
+                    params: { mode: "reservation" },
+                  })
+                }
               >
                 <SymbolView
                   name="plus"
@@ -308,15 +282,14 @@ export default function SpendingsScreen() {
                   tintColor="#FFFFFF"
                   weight="semibold"
                 />
-              </Pressable>
+              </AnimatedPressable>
             </View>
-
             <View style={[styles.balanceCard, { backgroundColor: "#1578E8" }]}>
               <View style={styles.balanceTop}>
                 <View>
                   <ThemedText style={styles.balanceLabel}>CASH FLOW</ThemedText>
                   <ThemedText style={styles.balanceAmount}>
-                    {formatMoney(balance)}
+                    {formatMoney(balance, currency)}
                   </ThemedText>
                 </View>
               </View>
@@ -334,7 +307,7 @@ export default function SpendingsScreen() {
                     <ThemedText style={styles.metricTitle}>Income</ThemedText>
                   </View>
                   <ThemedText style={styles.metricAmount}>
-                    {formatMoney(totalIncome)}
+                    {formatMoney(totalIncome, currency)}
                   </ThemedText>
                 </View>
 
@@ -348,10 +321,125 @@ export default function SpendingsScreen() {
                     <ThemedText style={styles.metricTitle}>Expenses</ThemedText>
                   </View>
                   <ThemedText style={styles.metricAmount}>
-                    {formatMoney(totalExpenses)}
+                    {formatMoney(totalExpenses, currency)}
                   </ThemedText>
                 </View>
               </View>
+            </View>
+
+            <View style={styles.reservationsSection}>
+              <View style={styles.reservationsHeader}>
+                <View>
+                  <ThemedText style={styles.reservationsTitle}>
+                    Reserved money
+                  </ThemedText>
+                  <ThemedText
+                    style={[
+                      styles.reservationsSubtitle,
+                      { color: colors.secondaryText },
+                    ]}
+                  >
+                    Set aside for planned purchases
+                  </ThemedText>
+                </View>
+                <ThemedText style={styles.reservedTotal}>
+                  {formatMoney(reservedTotal, currency)}
+                </ThemedText>
+              </View>
+
+              {reservations.map((reservation) => (
+                <Animated.View
+                  key={reservation.id}
+                  entering={reduceMotion ? undefined : FadeInDown.duration(180)}
+                  exiting={reduceMotion ? undefined : FadeOutUp.duration(130)}
+                  layout={reduceMotion ? undefined : LinearTransition.duration(180)}
+                  style={[
+                    styles.reservationItem,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.reservationDetails}>
+                    <ThemedText
+                      style={styles.reservationName}
+                      numberOfLines={1}
+                    >
+                      {reservation.title}
+                    </ThemedText>
+                    <ThemedText
+                      style={[
+                        styles.reservationsSubtitle,
+                        { color: colors.secondaryText },
+                      ]}
+                    >
+                      {reservation.category} ·{" "}
+                      {formatMoney(reservation.amount, currency)}
+                    </ThemedText>
+                  </View>
+                  <View style={styles.reservationActions}>
+                    <AnimatedPressable
+                      style={[
+                        styles.reservationAction,
+                        { backgroundColor: colors.secondarySurface },
+                      ]}
+                      onPress={() => confirmSpendReservation(reservation)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Mark ${reservation.title} as spent`}
+                    >
+                      <ThemedText
+                        style={[
+                          styles.reservationActionText,
+                          { color: colors.text },
+                        ]}
+                      >
+                        Mark as spent
+                      </ThemedText>
+                    </AnimatedPressable>
+                    <AnimatedPressable
+                      style={[
+                        styles.reservationAction,
+                        { backgroundColor: colors.secondarySurface },
+                      ]}
+                      onPress={() => confirmReleaseReservation(reservation)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Release ${reservation.title}`}
+                    >
+                      <ThemedText
+                        style={[
+                          styles.reservationActionText,
+                          { color: colors.red },
+                        ]}
+                      >
+                        Release
+                      </ThemedText>
+                    </AnimatedPressable>
+                  </View>
+                </Animated.View>
+              ))}
+
+              <AnimatedPressable
+                style={[
+                  styles.addReservationButton,
+                  { borderColor: colors.border },
+                ]}
+                onPress={() => router.push("/new")}
+                accessibilityRole="button"
+                accessibilityLabel="Add a money reservation"
+              >
+                <SymbolView
+                  name="plus"
+                  size={15}
+                  tintColor={colors.accent}
+                  weight="semibold"
+                />
+                <ThemedText
+                  style={[styles.reservationActionText, { color: colors.accent }]}
+                >
+                  Add reservation
+                </ThemedText>
+              </AnimatedPressable>
             </View>
 
             <View style={styles.monthSection}>
@@ -365,7 +453,7 @@ export default function SpendingsScreen() {
                   PERIOD
                 </ThemedText>
 
-                <Pressable
+                <AnimatedPressable
                   style={[
                     styles.monthSelector,
                     {
@@ -384,11 +472,11 @@ export default function SpendingsScreen() {
                     size={13}
                     tintColor={colors.secondaryText}
                   />
-                </Pressable>
+                </AnimatedPressable>
               </View>
 
               <View style={styles.yearControls}>
-                <Pressable
+                <AnimatedPressable
                   style={[
                     styles.yearButton,
                     {
@@ -403,9 +491,8 @@ export default function SpendingsScreen() {
                     size={14}
                     tintColor={colors.text}
                   />
-                </Pressable>
-
-                <Pressable
+                </AnimatedPressable>
+                <AnimatedPressable
                   style={[
                     styles.yearButton,
                     {
@@ -420,7 +507,7 @@ export default function SpendingsScreen() {
                     size={14}
                     tintColor={colors.text}
                   />
-                </Pressable>
+                </AnimatedPressable>
               </View>
             </View>
 
@@ -451,7 +538,7 @@ export default function SpendingsScreen() {
                 <ThemedText
                   style={[styles.summaryAmount, { color: colors.green }]}
                 >
-                  {formatMoney(totalIncome)}
+                  {formatMoney(totalIncome, currency)}
                 </ThemedText>
               </View>
 
@@ -481,7 +568,7 @@ export default function SpendingsScreen() {
                 <ThemedText
                   style={[styles.summaryAmount, { color: colors.red }]}
                 >
-                  {formatMoney(totalExpenses)}
+                  {formatMoney(totalExpenses, currency)}
                 </ThemedText>
               </View>
             </View>
@@ -526,13 +613,13 @@ export default function SpendingsScreen() {
               />
 
               {search.length > 0 && (
-                <Pressable onPress={() => setSearch("")}>
+                <AnimatedPressable onPress={() => setSearch("")}>
                   <SymbolView
                     name="xmark.circle.fill"
                     size={17}
                     tintColor={colors.secondaryText}
                   />
-                </Pressable>
+                </AnimatedPressable>
               )}
             </View>
 
@@ -545,7 +632,7 @@ export default function SpendingsScreen() {
                 const active = selectedType === filter.value;
 
                 return (
-                  <Pressable
+                  <AnimatedPressable
                     key={filter.value}
                     onPress={() =>
                       setSelectedType(
@@ -570,7 +657,7 @@ export default function SpendingsScreen() {
                     >
                       {filter.label}
                     </ThemedText>
-                  </Pressable>
+                  </AnimatedPressable>
                 );
               })}
             </View>
@@ -585,7 +672,7 @@ export default function SpendingsScreen() {
                 const active = selectedCategory === category;
 
                 return (
-                  <Pressable
+                  <AnimatedPressable
                     key={category}
                     onPress={() => setSelectedCategory(category)}
                     style={[
@@ -610,7 +697,7 @@ export default function SpendingsScreen() {
                     >
                       {category}
                     </ThemedText>
-                  </Pressable>
+                  </AnimatedPressable>
                 );
               })}
             </ScrollView>
@@ -649,77 +736,104 @@ export default function SpendingsScreen() {
                         },
                       ]}
                     >
-                      {items.map((item, index) => (
-                        <View key={item.id}>
-                          <View style={styles.transactionRow}>
-                            <View
-                              style={[
-                                styles.transactionIcon,
-                                { backgroundColor: `${item.color}18` },
-                              ]}
+                      {items.map((item, index) => {
+                        const category = getCategoryStyle(
+                          item.category,
+                          item.type,
+                        );
+                        return (
+                          <View key={item.id}>
+                            <Pressable
+                              style={styles.transactionRow}
+                              onLongPress={() => confirmDelete(item)}
                             >
-                              <SymbolView
-                                name={item.icon}
-                                size={19}
-                                tintColor={item.color}
+                              <View
+                                style={[
+                                  styles.transactionIcon,
+                                  { backgroundColor: `${category.color}18` },
+                                ]}
+                              >
+                                <SymbolView
+                                  name={category.icon}
+                                  size={19}
+                                  tintColor={category.color}
+                                />
+                              </View>
+
+                              <View style={styles.transactionInfo}>
+                                <ThemedText
+                                  style={styles.transactionTitle}
+                                  numberOfLines={1}
+                                >
+                                  {item.title}
+                                </ThemedText>
+
+                                <ThemedText
+                                  style={[
+                                    styles.transactionSubtitle,
+                                    { color: colors.secondaryText },
+                                  ]}
+                                >
+                                  {item.category}
+                                </ThemedText>
+                              </View>
+
+                              <View style={styles.transactionAmountContainer}>
+                                <ThemedText
+                                  style={[
+                                    styles.transactionAmount,
+                                    {
+                                      color:
+                                        item.type === "income"
+                                          ? colors.green
+                                          : colors.text,
+                                    },
+                                  ]}
+                                >
+                                  {item.type === "income" ? "+" : "−"}
+                                  {formatMoney(item.amount, currency)}
+                                </ThemedText>
+
+                                <ThemedText
+                                  style={[
+                                    styles.transactionType,
+                                    { color: colors.secondaryText },
+                                  ]}
+                                >
+                                  {item.type === "income"
+                                    ? "Income"
+                                    : "Expense"}
+                                </ThemedText>
+                              </View>
+                              <AnimatedPressable
+                                style={[
+                                  styles.transactionDeleteButton,
+                                  { backgroundColor: colors.secondarySurface },
+                                ]}
+                                onPress={() => confirmDelete(item)}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Delete ${item.title}`}
+                                hitSlop={6}
+                              >
+                                <SymbolView
+                                  name="trash"
+                                  size={16}
+                                  tintColor={colors.red}
+                                />
+                              </AnimatedPressable>
+                            </Pressable>
+
+                            {index !== items.length - 1 && (
+                              <View
+                                style={[
+                                  styles.transactionDivider,
+                                  { backgroundColor: colors.border },
+                                ]}
                               />
-                            </View>
-
-                            <View style={styles.transactionInfo}>
-                              <ThemedText
-                                style={styles.transactionTitle}
-                                numberOfLines={1}
-                              >
-                                {item.title}
-                              </ThemedText>
-
-                              <ThemedText
-                                style={[
-                                  styles.transactionSubtitle,
-                                  { color: colors.secondaryText },
-                                ]}
-                              >
-                                {item.subtitle}
-                              </ThemedText>
-                            </View>
-
-                            <View style={styles.transactionAmountContainer}>
-                              <ThemedText
-                                style={[
-                                  styles.transactionAmount,
-                                  {
-                                    color:
-                                      item.type === "income"
-                                        ? colors.green
-                                        : colors.text,
-                                  },
-                                ]}
-                              >
-                                {item.type === "income" ? "+" : "−"}
-                                {formatMoney(item.amount)}
-                              </ThemedText>
-
-                              <ThemedText
-                                style={[
-                                  styles.transactionType,
-                                  { color: colors.secondaryText },
-                                ]}
-                              >
-                                {item.type === "income" ? "Income" : "Expense"}
-                              </ThemedText>
-                            </View>
+                            )}
                           </View>
-
-                          {index !== items.length - 1 && (
-                            <View
-                              style={[
-                                styles.transactionDivider,
-                                { backgroundColor: colors.border },
-                              ]}
-                            />
-                          )}
-                        </View>
-                      ))}
+                        );
+                      })}
                     </View>
                   </View>
                 ))
@@ -788,17 +902,17 @@ export default function SpendingsScreen() {
             <View style={styles.modalHeader}>
               <ThemedText style={styles.modalTitle}>Select month</ThemedText>
 
-              <Pressable onPress={() => setMonthDropdownVisible(false)}>
+              <AnimatedPressable onPress={() => setMonthDropdownVisible(false)}>
                 <SymbolView
                   name="xmark"
                   size={17}
                   tintColor={colors.secondaryText}
                 />
-              </Pressable>
+              </AnimatedPressable>
             </View>
 
             <View style={styles.modalYearRow}>
-              <Pressable
+              <AnimatedPressable
                 style={[
                   styles.modalYearButton,
                   { backgroundColor: colors.secondarySurface },
@@ -810,11 +924,11 @@ export default function SpendingsScreen() {
                   size={14}
                   tintColor={colors.text}
                 />
-              </Pressable>
+              </AnimatedPressable>
 
               <ThemedText style={styles.modalYear}>{selectedYear}</ThemedText>
 
-              <Pressable
+              <AnimatedPressable
                 style={[
                   styles.modalYearButton,
                   { backgroundColor: colors.secondarySurface },
@@ -826,7 +940,7 @@ export default function SpendingsScreen() {
                   size={14}
                   tintColor={colors.text}
                 />
-              </Pressable>
+              </AnimatedPressable>
             </View>
 
             <View style={styles.monthGrid}>
@@ -834,10 +948,11 @@ export default function SpendingsScreen() {
                 const active = selectedMonth === index;
 
                 return (
-                  <Pressable
+                  <AnimatedPressable
                     key={month}
                     onPress={() => {
                       setSelectedMonth(index);
+                      setSelectedCategory("All");
                       setMonthDropdownVisible(false);
                     }}
                     style={[
@@ -857,24 +972,25 @@ export default function SpendingsScreen() {
                     >
                       {month.slice(0, 3)}
                     </ThemedText>
-                  </Pressable>
+                  </AnimatedPressable>
                 );
               })}
             </View>
 
-            <Pressable
+            <AnimatedPressable
               style={styles.currentMonthButton}
               onPress={() => {
                 const now = new Date();
                 setSelectedMonth(now.getMonth());
                 setSelectedYear(now.getFullYear());
+                setSelectedCategory("All");
                 setMonthDropdownVisible(false);
               }}
             >
               <ThemedText style={styles.currentMonthText}>
                 Go to current month
               </ThemedText>
-            </Pressable>
+            </AnimatedPressable>
           </Pressable>
         </Pressable>
       </Modal>
@@ -938,6 +1054,66 @@ const styles = StyleSheet.create({
     borderRadius: 23,
     padding: 21,
     gap: 19,
+  },
+  reservationsSection: {
+    gap: 11,
+  },
+  reservationsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  reservationsTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  reservationsSubtitle: {
+    marginTop: 3,
+    fontSize: 11,
+  },
+  reservedTotal: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  reservationItem: {
+    padding: 12,
+    borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  reservationDetails: {
+    gap: 3,
+  },
+  reservationName: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  reservationActions: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  reservationAction: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 10,
+    borderRadius: 11,
+  },
+  reservationActionText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  addReservationButton: {
+    minHeight: 42,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    borderRadius: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderStyle: "dashed",
   },
   balanceTop: {
     flexDirection: "row",
@@ -1164,6 +1340,13 @@ const styles = StyleSheet.create({
   transactionAmountContainer: {
     alignItems: "flex-end",
     gap: 4,
+  },
+  transactionDeleteButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
   },
   transactionAmount: {
     fontSize: 13,
